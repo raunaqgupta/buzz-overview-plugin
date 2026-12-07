@@ -310,25 +310,8 @@ export function apply(ctx) {
       entry.count > 1 && h("span", { style: { fontSize: 10, fontVariantNumeric: "tabular-nums" } }, entry.count));
   }
 
-  function KindChip({ kind, count, active, onClick, title }) {
-    return h("button", {
-      type: "button", onClick, "aria-pressed": active,
-      title: title || `Prompts that produced ${kind.label.toLowerCase()}s`,
-      style: {
-        display: "inline-flex", alignItems: "center", gap: 4,
-        border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
-        borderRadius: 999, padding: "2px 8px",
-        fontSize: 12, fontWeight: active ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap",
-        color: active ? "var(--text-on-accent)" : "var(--text-secondary)",
-        background: active ? "var(--affordance-accent-prominent)" : "transparent",
-      },
-    },
-      h(Icon, { paths: active ? ["M5 12l5 5l10 -10"] : kind.paths, size: 12, strokeWidth: active ? 2.5 : 2 }),
-      `${kind.label} ${count}`);
-  }
-
-  // The type filter both tabs use: a chip per type present, any number on at
-  // once (an item matches if it has any selected type), and Clear.
+  // The artifact-type filter: any number of types on at once (an item matches
+  // if it has any selected type), and Clear.
   function useKindFilter() {
     const [kinds, setKinds] = React.useState(() => new Set());
     const toggle = (id) => setKinds((prev) => {
@@ -339,21 +322,9 @@ export function apply(ctx) {
     return { kinds, toggle, clear: () => setKinds(new Set()) };
   }
 
-  function KindFilter({ filter, counts, label, chipTitle }) {
-    if (!counts.size) return null;
-    return h("div", { role: "group", "aria-label": label, style: { display: "flex", flexWrap: "wrap", gap: 6 } },
-      KINDS.filter((k) => counts.has(k.id)).map((k) =>
-        h(KindChip, { key: k.id, kind: k, count: counts.get(k.id), active: filter.kinds.has(k.id),
-          title: chipTitle(k), onClick: () => filter.toggle(k.id) })),
-      filter.kinds.size > 0 && h("button", { type: "button", onClick: filter.clear,
-        style: { border: "none", background: "transparent", padding: "2px 4px", fontSize: 12, cursor: "pointer",
-          color: "var(--text-link)" } }, "Clear"));
-  }
-
-  const FILTER_ICON = ["M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z"];
   const CHEVRON_ICON = ["M6 9l6 6l6 -6"];
 
-  // The same type filter as a dropdown of checkboxes, to sit beside a search field.
+  // The artifact-type filter as a dropdown of checkboxes, beside the search field.
   function KindDropdown({ filter, counts, label, emptyText }) {
     const [open, setOpen] = React.useState(false);
     const rootRef = React.useRef(null);
@@ -382,8 +353,7 @@ export function apply(ctx) {
           border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
           background: "transparent", color: active ? "var(--text-primary)" : "var(--text-secondary)" },
       },
-        h(Icon, { paths: FILTER_ICON, size: 14 }),
-        "Type",
+        "Artifact type",
         active && h("span", { style: { fontSize: 11, fontWeight: 600, minWidth: 16, padding: "0 4px", borderRadius: 999,
           color: "var(--text-on-accent)", background: "var(--affordance-accent-prominent)", fontVariantNumeric: "tabular-nums" } }, n),
         h(Icon, { paths: CHEVRON_ICON, size: 12 })),
@@ -411,26 +381,10 @@ export function apply(ctx) {
             "Clear selection"))));
   }
 
-  function PromptsTab({ items, history, open }) {
+  function PromptsTab({ items, shown, filtering, history, open }) {
     const numbered = history === "complete";
-    const [query, setQuery] = React.useState("");
-    const filter = useKindFilter();
-    const kinds = filter.kinds;
     const [activeId, setActiveId] = React.useState(null);
     const listRef = React.useRef(null);
-
-    const q = query.trim().toLowerCase();
-    // Prompts per artifact kind, for the chips; a kind no prompt produced gets no chip.
-    const kindCounts = React.useMemo(() => {
-      const c = new Map();
-      for (const i of items) for (const k of i.artifacts.keys()) c.set(k, (c.get(k) || 0) + 1);
-      return c;
-    }, [items]);
-    const filtering = !!q || kinds.size > 0;
-    const shown = filtering
-      ? items.filter((i) => (!q || i.full.toLowerCase().includes(q)) &&
-          (!kinds.size || [...kinds].some((k) => i.artifacts.has(k))))
-      : items;
 
     // Open at the newest prompt; keep following new ones while you're at the bottom.
     const pinned = React.useRef(true);
@@ -445,38 +399,15 @@ export function apply(ctx) {
 
     const jump = (item) => { setActiveId(item.id); open(item.id, item.threadRootId); };
 
-    const count = `${items.length} prompt${items.length === 1 ? "" : "s"}`;
-    const status = history === "reading"
-      ? `Reading the whole chat… ${count} so far`
-      : history === "partial"
-        ? `${count} from the most recent part of this chat. It's too long for Buzz to hold in full, so older prompts are left out.`
-        : null;
-
-    return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: header },
-        h("div", { style: { display: "flex", alignItems: "stretch", gap: 6 } },
-        h("input", {
-          type: "search", value: query,
-          placeholder: numbered ? `Search ${count}…` : "Search prompts…",
-          "aria-label": "Search prompts", onChange: (e) => setQuery(e.target.value),
-          onKeyDown: (e) => { if (e.key === "Enter" && shown.length) jump(shown[0]); },
-          style: { flex: 1, minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6,
-            border: "1px solid var(--border-standard)", background: "transparent", color: "var(--text-primary)" },
-        }),
-        h(KindDropdown, { filter, counts: kindCounts, label: "Show prompts that produced",
-          emptyText: "No prompt has produced an artifact yet." })),
-        status && h("p", { role: "status", style: muted }, status),
-        filtering && h("p", { style: muted }, `${shown.length} of ${count} match`)),
-      h("div", { ref: listRef, onScroll,
-        style: { flex: 1, minHeight: 0, overflow: "auto", padding: "6px var(--space-panel-inset, 12px)",
-          display: "grid", gap: 2, alignContent: "start" } },
-        !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
-          "You haven't sent a prompt in this chat yet."),
-        items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
-          kinds.size ? "No prompt matches these filters." : "No prompt matches that search."),
-        shown.map((item) => h(PromptRow, { key: item.id, item, numbered, active: item.id === activeId, onJump: () => jump(item),
-          onArtifact: (entry) => { setActiveId(item.id); open(entry.messageId, entry.threadRootId); } })),
-      ),
+    return h("div", { ref: listRef, onScroll,
+      style: { flex: 1, minHeight: 0, overflow: "auto", padding: "6px var(--space-panel-inset, 12px)",
+        display: "grid", gap: 2, alignContent: "start" } },
+      !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
+        "You haven't sent a prompt in this chat yet."),
+      items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
+        "No prompt matches these filters."),
+      shown.map((item) => h(PromptRow, { key: item.id, item, numbered, active: item.id === activeId, onJump: () => jump(item),
+        onArtifact: (entry) => { setActiveId(item.id); open(entry.messageId, entry.threadRootId); } })),
     );
   }
 
@@ -567,19 +498,10 @@ export function apply(ctx) {
       h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)" } }, body));
   }
 
-  function ArtifactsTab({ items, history, session, channelId, panelContext, open }) {
-    const filter = useKindFilter();
+  function ArtifactsTab({ items, shown, history, session, channelId, panelContext, open }) {
     const [selected, setSelected] = React.useState(null);
     const [viewing, setViewing] = React.useState(null);
 
-    const counts = React.useMemo(() => {
-      const c = new Map();
-      for (const i of items) c.set(i.kind, (c.get(i.kind) || 0) + 1);
-      return c;
-    }, [items]);
-
-    const filtering = filter.kinds.size > 0;
-    const shown = filtering ? items.filter((i) => filter.kinds.has(i.kind)) : items;
     const isMedia = (i) => i.kind === "image" || i.kind === "video";
     const media = shown.filter(isMedia);
     const rest = shown.filter((i) => !isMedia(i));
@@ -598,21 +520,12 @@ export function apply(ctx) {
       return h(Detail, { item: selected, session, channelId, onBack: () => setSelected(null), onJump: () => jump(selected) });
     }
 
-    const status = history === "reading"
-      ? `Reading the whole chat… ${items.length} so far`
-      : history === "partial"
-        ? "From the most recent part of this chat. It's too long for Buzz to hold in full, so older artifacts are left out."
-        : null;
-
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: header },
-        status && h("p", { role: "status", style: muted }, status),
-        h(KindFilter, { filter, counts, label: "Show artifacts of type",
-          chipTitle: (k) => `Show ${k.label.toLowerCase()}s` }),
-        filtering && h("p", { style: muted }, `${shown.length} of ${items.length} artifact${items.length === 1 ? "" : "s"} match`)),
       h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)", display: "grid", gap: 12, alignContent: "start" } },
         !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
           "No images, files, documents or diagrams in this chat yet."),
+        items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
+          "No artifact matches these filters."),
         media.length > 0 && h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(88px, 1fr))", gap: 6 } },
           media.map((item) => h(Thumb, { key: item.key, item, session, channelId, onOpen: () => openItem(item) }))),
         rest.length > 0 && h("div", { style: { display: "grid", gap: 2 } },
@@ -685,6 +598,24 @@ export function apply(ctx) {
       return all.sort((a, b) => b.at - a.at);
     }, [rows]);
 
+    // One search and one artifact-type filter, applied to both tabs.
+    const [query, setQuery] = React.useState("");
+    const filter = useKindFilter();
+    const q = query.trim().toLowerCase();
+    const kinds = filter.kinds;
+    const filtering = !!q || kinds.size > 0;
+    const shownPrompts = React.useMemo(() => !filtering ? prompts : prompts.filter((i) =>
+      (!q || i.full.toLowerCase().includes(q)) && (!kinds.size || [...kinds].some((k) => i.artifacts.has(k)))),
+    [prompts, filtering, q, kinds]);
+    const shownArtifacts = React.useMemo(() => !filtering ? artifacts : artifacts.filter((a) =>
+      (!q || `${a.name}\n${a.content || ""}`.toLowerCase().includes(q)) && (!kinds.size || kinds.has(a.kind))),
+    [artifacts, filtering, q, kinds]);
+    const kindCounts = React.useMemo(() => {
+      const c = new Map();
+      for (const a of artifacts) c.set(a.kind, (c.get(a.kind) || 0) + 1);
+      return c;
+    }, [artifacts]);
+
     const open = (messageId, threadRootId) => ctx.navigation.open({
       version: 1, kind: "conversation",
       scope: { viewer, communityOrigin: state.origin || "" },
@@ -692,16 +623,40 @@ export function apply(ctx) {
       ...(threadRootId ? { threadRootId } : {}),
     });
 
-    // Both tabs stay mounted, so each keeps its search, filters and scroll.
+    const jumpFirst = () => {
+      const first = tab === "prompts" ? shownPrompts[0] : null;
+      if (first) open(first.id, first.threadRootId);
+    };
+    const status = history === "reading"
+      ? "Reading the whole chat…"
+      : history === "partial"
+        ? "Showing the most recent part of this chat. It's too long for Buzz to hold in full, so older messages are left out."
+        : null;
+    const countOf = (shown, all) => (filtering ? `${shown.length}/${all.length}` : all.length);
+
+    // Both tabs stay mounted, so each keeps its scroll and open item.
     const pane = (id, child) => h("div", {
       role: "tabpanel", id: `overview-panel-${id}`, "aria-labelledby": `overview-tab-${id}`, hidden: tab !== id,
       style: { flex: 1, minHeight: 0, display: tab === id ? "flex" : "none", flexDirection: "column" },
     }, child);
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h(TabBar, { tab, setTab, counts: { prompts: prompts.length, artifacts: artifacts.length } }),
-      pane("prompts", h(PromptsTab, { items: prompts, history, open })),
-      pane("artifacts", h(ArtifactsTab, { items: artifacts, history, session, channelId, panelContext, open })),
+      h("div", { style: { ...header, borderBottom: "none", paddingBottom: 2 } },
+        h("div", { style: { display: "flex", alignItems: "stretch", gap: 6 } },
+          h("input", {
+            type: "search", value: query, placeholder: "Search prompts and artifacts…",
+            "aria-label": "Search prompts and artifacts", onChange: (e) => setQuery(e.target.value),
+            onKeyDown: (e) => { if (e.key === "Enter") jumpFirst(); },
+            style: { flex: 1, minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6,
+              border: "1px solid var(--border-standard)", background: "transparent", color: "var(--text-primary)" },
+          }),
+          h(KindDropdown, { filter, counts: kindCounts, label: "Artifact type",
+            emptyText: "No artifacts in this chat yet." })),
+        status && h("p", { role: "status", style: muted }, status)),
+      h(TabBar, { tab, setTab, counts: {
+        prompts: countOf(shownPrompts, prompts), artifacts: countOf(shownArtifacts, artifacts) } }),
+      pane("prompts", h(PromptsTab, { items: prompts, shown: shownPrompts, filtering, history, open })),
+      pane("artifacts", h(ArtifactsTab, { items: artifacts, shown: shownArtifacts, history, session, channelId, panelContext, open })),
     );
   }
 

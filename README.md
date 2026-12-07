@@ -24,7 +24,10 @@ Both tabs sort attachments and blocks into the same types:
 
 Both tabs read the chat's whole history in the background without moving your chat view.
 A very long chat (over about 8 MB of history) is covered from its most recent part, and the
-overview says so. Each tab keeps its search and filters while you switch between them.
+overview says so. A search box and an **Artifact type** dropdown sit above the tabs and filter both at once:
+Prompts shows prompts whose text matches and whose replies produced a selected type;
+Artifacts shows artifacts of a selected type whose name or content matches. Each tab's count
+shows matches out of the total while filtering.
 
 ## Install
 
