@@ -69,15 +69,6 @@ const KINDS = [
   { id: "file", label: "File", paths: ["M15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3l6.5 -6.5a3 3 0 0 0 -6 -6l-6.5 6.5a4.5 4.5 0 0 0 9 9l6.5 -6.5"] },
 ];
 
-// The Artifacts tab's groups/types, mapped to the prompt kinds above.
-function kindOfArtifact(a) {
-  if (a.type === "image" || a.type === "video") return a.type;
-  if (a.group === "docs") return "doc";
-  if (a.group === "diagrams") return "diagram";
-  if (a.group === "code") return "code";
-  return "file";
-}
-
 /**
  * Your prompts, oldest first, each with the artifacts the replies to it made.
  * A reply belongs to the prompt its signed `request` names; otherwise to your
@@ -108,7 +99,7 @@ function promptsOf(rows, viewer) {
       lastIn.set(row.id, lastIn.get(row.id) || item);
       continue;
     }
-    const kinds = artifactsOf(row).map(kindOfArtifact);
+    const kinds = artifactsOf(row).map((a) => a.kind);
     if (!kinds.length) continue;
     const owner = (row.request && byId.get(row.request)) || lastIn.get(scope);
     if (!owner) continue;
@@ -124,16 +115,10 @@ function promptsOf(rows, viewer) {
 // ---------------------------------------------------------------------------
 // Artifacts
 
-const FILTERS = [
-  { id: "all", label: "All" },
-  { id: "media", label: "Media" },
-  { id: "docs", label: "Docs" },
-  { id: "diagrams", label: "Diagrams" },
-  { id: "code", label: "Code" },
-  { id: "files", label: "Files" },
-];
-
-/** Every artifact in one message, newest last within it. */
+/**
+ * Every artifact in one message, newest last within it. `kind` is one of the
+ * KINDS ids, the one categorisation both tabs use.
+ */
 function artifactsOf(row) {
   const out = [];
   const base = { messageId: row.id, threadRootId: row.threadRootId, authorId: row.authorId, at: timeOf(row) };
@@ -142,17 +127,17 @@ function artifactsOf(row) {
     const key = `${row.id}:a${i}`;
     const name = a.name || fileNameOf(a.url);
     if (a.kind === "image" || a.kind === "video") {
-      out.push({ ...base, key, group: "media", type: a.kind, name, attachment: a });
+      out.push({ ...base, key, kind: a.kind, type: a.kind, name, attachment: a });
     } else if (TEXT_FILE.test(name) || (a.mime && a.mime.startsWith("text/"))) {
-      out.push({ ...base, key, group: "docs", type: "textfile", name, attachment: a,
+      out.push({ ...base, key, kind: "doc", type: "textfile", name, attachment: a,
         markdown: MARKDOWN_FILE.test(name) || a.mime === "text/markdown" });
     } else {
-      out.push({ ...base, key, group: "files", type: "file", name, attachment: a });
+      out.push({ ...base, key, kind: "file", type: "file", name, attachment: a });
     }
   });
   const text = row.sourceContent || row.content || "";
   if (row.audience === "details" && text.trim()) {
-    out.push({ ...base, key: `${row.id}:details`, group: "docs", type: "details",
+    out.push({ ...base, key: `${row.id}:details`, kind: "doc", type: "details",
       name: titleOf(text), content: text });
   }
   const fence = FENCE();
@@ -163,13 +148,13 @@ function artifactsOf(row) {
     const body = m[4];
     const key = `${row.id}:c${n++}`;
     if (lang === "mermaid") {
-      out.push({ ...base, key, group: "diagrams", type: "mermaid", name: diagramTitle(body), lang, content: body });
+      out.push({ ...base, key, kind: "diagram", type: "mermaid", name: diagramTitle(body), lang, content: body });
     } else if (lang === "buzz-chart") {
-      out.push({ ...base, key, group: "diagrams", type: "chart", name: chartTitle(body), lang, content: body });
+      out.push({ ...base, key, kind: "diagram", type: "chart", name: chartTitle(body), lang, content: body });
     } else if (lang === "md" || lang === "markdown") {
-      out.push({ ...base, key, group: "docs", type: "mdblock", name: titleOf(body), lang, content: body });
+      out.push({ ...base, key, kind: "doc", type: "mdblock", name: titleOf(body), lang, content: body });
     } else if (body.split("\n").length >= CODE_MIN_LINES) {
-      out.push({ ...base, key, group: "code", type: "code", name: `${lang || "Code"} · ${body.split("\n").length} lines`, lang, content: body });
+      out.push({ ...base, key, kind: "code", type: "code", name: `${lang || "Code"} · ${body.split("\n").length} lines`, lang, content: body });
     }
   }
   return out;
@@ -325,10 +310,10 @@ export function apply(ctx) {
       entry.count > 1 && h("span", { style: { fontSize: 10, fontVariantNumeric: "tabular-nums" } }, entry.count));
   }
 
-  function KindChip({ kind, count, active, onClick }) {
+  function KindChip({ kind, count, active, onClick, title }) {
     return h("button", {
       type: "button", onClick, "aria-pressed": active,
-      title: `Prompts that produced ${kind.label.toLowerCase()}s`,
+      title: title || `Prompts that produced ${kind.label.toLowerCase()}s`,
       style: {
         display: "inline-flex", alignItems: "center", gap: 4,
         border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
@@ -424,11 +409,13 @@ export function apply(ctx) {
   function Chip({ active, label, count, onClick }) {
     return h("button", {
       type: "button", onClick, "aria-pressed": active,
+      // Same look as KindChip, so "All" sits with the kind chips.
       style: {
-        border: "1px solid var(--border-standard)", borderRadius: 999, padding: "2px 10px",
-        fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
-        color: active ? "var(--text-control-selected)" : "var(--text-secondary)",
-        background: active ? "var(--surface-control-selected)" : "transparent",
+        border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
+        borderRadius: 999, padding: "2px 8px",
+        fontSize: 12, fontWeight: active ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap",
+        color: active ? "var(--text-on-accent)" : "var(--text-secondary)",
+        background: active ? "var(--affordance-accent-prominent)" : "transparent",
       },
     }, count != null ? `${label} ${count}` : label);
   }
@@ -525,17 +512,18 @@ export function apply(ctx) {
 
     const counts = React.useMemo(() => {
       const c = { all: items.length };
-      for (const i of items) c[i.group] = (c[i.group] || 0) + 1;
+      for (const i of items) c[i.kind] = (c[i.kind] || 0) + 1;
       return c;
     }, [items]);
 
-    const shown = filter === "all" ? items : items.filter((i) => i.group === filter);
-    const media = shown.filter((i) => i.group === "media");
-    const rest = shown.filter((i) => i.group !== "media");
+    const shown = filter === "all" ? items : items.filter((i) => i.kind === filter);
+    const isMedia = (i) => i.kind === "image" || i.kind === "video";
+    const media = shown.filter(isMedia);
+    const rest = shown.filter((i) => !isMedia(i));
 
     const jump = (item) => open(item.messageId, item.threadRootId);
     const openItem = (item) => {
-      if (item.group === "media") {
+      if (isMedia(item)) {
         if (panelContext?.openMedia && panelContext.openMedia(item.messageId, item.attachment)) return;
         setViewing(item);
         return;
@@ -556,8 +544,10 @@ export function apply(ctx) {
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
       h("div", { style: header },
         h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
-          FILTERS.filter((f) => f.id === "all" || counts[f.id]).map((f) =>
-            h(Chip, { key: f.id, label: f.label, count: counts[f.id] || 0, active: filter === f.id, onClick: () => setFilter(f.id) }))),
+          h(Chip, { label: "All", count: items.length, active: filter === "all", onClick: () => setFilter("all") }),
+          KINDS.filter((k) => counts[k.id]).map((k) =>
+            h(KindChip, { key: k.id, kind: k, count: counts[k.id], active: filter === k.id,
+              title: `Show ${k.label.toLowerCase()}s`, onClick: () => setFilter(filter === k.id ? "all" : k.id) }))),
         status && h("p", { role: "status", style: muted }, status)),
       h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)", display: "grid", gap: 12, alignContent: "start" } },
         !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
