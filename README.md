@@ -7,7 +7,7 @@ that chat, in two tabs:
   the artifacts the replies to it produced. Search them, filter by artifact type, and click
   one to jump to it (or click an icon to jump to that artifact). This is what
   [Prompt outline](https://github.com/raunaqgupta/buzz-prompt-outline-plugin) does.
-- **Artifacts**: everything the chat produced, in one gallery. Filter by type, open any item,
+- **Artifacts**: everything the chat produced, in one gallery. Filter by one or more types, open any item,
   or jump to its message. This is what
   [Artifacts](https://github.com/raunaqgupta/buzz-artifacts-plugin) does.
 

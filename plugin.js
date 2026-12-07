@@ -327,15 +327,34 @@ export function apply(ctx) {
       `${kind.label} ${count}`);
   }
 
-  function PromptsTab({ items, history, open }) {
-    const numbered = history === "complete";
-    const [query, setQuery] = React.useState("");
+  // The type filter both tabs use: a chip per type present, any number on at
+  // once (an item matches if it has any selected type), and Clear.
+  function useKindFilter() {
     const [kinds, setKinds] = React.useState(() => new Set());
-    const toggleKind = (id) => setKinds((prev) => {
+    const toggle = (id) => setKinds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
+    return { kinds, toggle, clear: () => setKinds(new Set()) };
+  }
+
+  function KindFilter({ filter, counts, label, chipTitle }) {
+    if (!counts.size) return null;
+    return h("div", { role: "group", "aria-label": label, style: { display: "flex", flexWrap: "wrap", gap: 6 } },
+      KINDS.filter((k) => counts.has(k.id)).map((k) =>
+        h(KindChip, { key: k.id, kind: k, count: counts.get(k.id), active: filter.kinds.has(k.id),
+          title: chipTitle(k), onClick: () => filter.toggle(k.id) })),
+      filter.kinds.size > 0 && h("button", { type: "button", onClick: filter.clear,
+        style: { border: "none", background: "transparent", padding: "2px 4px", fontSize: 12, cursor: "pointer",
+          color: "var(--text-link)" } }, "Clear"));
+  }
+
+  function PromptsTab({ items, history, open }) {
+    const numbered = history === "complete";
+    const [query, setQuery] = React.useState("");
+    const filter = useKindFilter();
+    const kinds = filter.kinds;
     const [activeId, setActiveId] = React.useState(null);
     const listRef = React.useRef(null);
 
@@ -383,13 +402,8 @@ export function apply(ctx) {
             border: "1px solid var(--border-standard)", background: "transparent", color: "var(--text-primary)" },
         }),
         status && h("p", { role: "status", style: muted }, status),
-        kindCounts.size > 0 && h("div", { role: "group", "aria-label": "Show prompts that produced",
-          style: { display: "flex", flexWrap: "wrap", gap: 6 } },
-          KINDS.filter((k) => kindCounts.has(k.id)).map((k) =>
-            h(KindChip, { key: k.id, kind: k, count: kindCounts.get(k.id), active: kinds.has(k.id), onClick: () => toggleKind(k.id) })),
-          kinds.size > 0 && h("button", { type: "button", onClick: () => setKinds(new Set()),
-            style: { border: "none", background: "transparent", padding: "2px 4px", fontSize: 12, cursor: "pointer",
-              color: "var(--text-link)" } }, "Clear")),
+        h(KindFilter, { filter, counts: kindCounts, label: "Show prompts that produced",
+          chipTitle: (k) => `Prompts that produced ${k.label.toLowerCase()}s` }),
         filtering && h("p", { style: muted }, `${shown.length} of ${count} match`)),
       h("div", { ref: listRef, onScroll,
         style: { flex: 1, minHeight: 0, overflow: "auto", padding: "6px var(--space-panel-inset, 12px)",
@@ -405,20 +419,6 @@ export function apply(ctx) {
   }
 
   // ---- Artifacts tab ------------------------------------------------------
-
-  function Chip({ active, label, count, onClick }) {
-    return h("button", {
-      type: "button", onClick, "aria-pressed": active,
-      // Same look as KindChip, so "All" sits with the kind chips.
-      style: {
-        border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
-        borderRadius: 999, padding: "2px 8px",
-        fontSize: 12, fontWeight: active ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap",
-        color: active ? "var(--text-on-accent)" : "var(--text-secondary)",
-        background: active ? "var(--affordance-accent-prominent)" : "transparent",
-      },
-    }, count != null ? `${label} ${count}` : label);
-  }
 
   function TypeBadge({ item }) {
     const label = { image: "IMG", video: "VID", textfile: item.markdown ? "MD" : "TXT", file: (item.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase(),
@@ -506,17 +506,18 @@ export function apply(ctx) {
   }
 
   function ArtifactsTab({ items, history, session, channelId, panelContext, open }) {
-    const [filter, setFilter] = React.useState("all");
+    const filter = useKindFilter();
     const [selected, setSelected] = React.useState(null);
     const [viewing, setViewing] = React.useState(null);
 
     const counts = React.useMemo(() => {
-      const c = { all: items.length };
-      for (const i of items) c[i.kind] = (c[i.kind] || 0) + 1;
+      const c = new Map();
+      for (const i of items) c.set(i.kind, (c.get(i.kind) || 0) + 1);
       return c;
     }, [items]);
 
-    const shown = filter === "all" ? items : items.filter((i) => i.kind === filter);
+    const filtering = filter.kinds.size > 0;
+    const shown = filtering ? items.filter((i) => filter.kinds.has(i.kind)) : items;
     const isMedia = (i) => i.kind === "image" || i.kind === "video";
     const media = shown.filter(isMedia);
     const rest = shown.filter((i) => !isMedia(i));
@@ -543,12 +544,10 @@ export function apply(ctx) {
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
       h("div", { style: header },
-        h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
-          h(Chip, { label: "All", count: items.length, active: filter === "all", onClick: () => setFilter("all") }),
-          KINDS.filter((k) => counts[k.id]).map((k) =>
-            h(KindChip, { key: k.id, kind: k, count: counts[k.id], active: filter === k.id,
-              title: `Show ${k.label.toLowerCase()}s`, onClick: () => setFilter(filter === k.id ? "all" : k.id) }))),
-        status && h("p", { role: "status", style: muted }, status)),
+        status && h("p", { role: "status", style: muted }, status),
+        h(KindFilter, { filter, counts, label: "Show artifacts of type",
+          chipTitle: (k) => `Show ${k.label.toLowerCase()}s` }),
+        filtering && h("p", { style: muted }, `${shown.length} of ${items.length} artifact${items.length === 1 ? "" : "s"} match`)),
       h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)", display: "grid", gap: 12, alignContent: "start" } },
         !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
           "No images, files, documents or diagrams in this chat yet."),
