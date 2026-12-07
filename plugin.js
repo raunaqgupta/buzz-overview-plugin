@@ -589,23 +589,31 @@ export function apply(ctx) {
       setTab(next);
       refs.current[next]?.focus();
     };
+    // Drawn like the host's `panel` tabs: text tabs with an underline bar, no fill.
     return h("div", { role: "tablist", "aria-label": "Overview", onKeyDown,
-      style: { display: "flex", gap: 4, padding: "0 var(--space-panel-inset, 12px)", borderBottom: "1px solid var(--border-standard)" } },
-      TABS.map((t) => {
-        const selected = t.id === tab;
-        return h("button", {
-          key: t.id, ref: (el) => { refs.current[t.id] = el; },
-          type: "button", role: "tab", id: `overview-tab-${t.id}`, "aria-selected": selected,
-          "aria-controls": `overview-panel-${t.id}`, tabIndex: selected ? 0 : -1,
-          onClick: () => setTab(t.id),
-          style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 6px", marginBottom: -1,
-            border: "none", borderBottom: `2px solid ${selected ? "var(--text-link)" : "transparent"}`,
-            background: "transparent", cursor: "pointer", fontSize: 13, fontWeight: selected ? 600 : 400,
-            color: selected ? "var(--text-primary)" : "var(--text-secondary)" },
-        }, t.label,
-          h("span", { style: { fontSize: 11, fontWeight: 400, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums" } },
-            counts[t.id]));
-      }));
+      style: { display: "flex", alignItems: "center", gap: "var(--space-5, 20px)",
+        padding: "0 var(--space-panel-inset, 12px)", borderBottom: "1px solid var(--border-standard)" } },
+      TABS.map((t) => h(Tab, { key: t.id, t, selected: t.id === tab, count: counts[t.id],
+        setRef: (el) => { refs.current[t.id] = el; }, onSelect: () => setTab(t.id) })));
+  }
+
+  function Tab({ t, selected, count, setRef, onSelect }) {
+    const [hover, setHover] = React.useState(false);
+    return h("button", {
+      ref: setRef, type: "button", role: "tab", id: `overview-tab-${t.id}`, "aria-selected": selected,
+      "aria-controls": `overview-panel-${t.id}`, tabIndex: selected ? 0 : -1,
+      onClick: onSelect,
+      onMouseEnter: () => setHover(true),
+      onMouseLeave: () => setHover(false),
+      style: { position: "relative", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6,
+        height: "2.25rem", padding: 0, margin: 0, border: 0, borderRadius: 0, boxShadow: "none",
+        appearance: "none", background: "transparent", font: "inherit", fontSize: 13, cursor: "pointer",
+        color: selected ? "var(--text-accent)" : hover ? "var(--text-standard)" : "var(--text-metadata)" },
+    },
+      t.label,
+      h("span", { style: { fontSize: 11, fontVariantNumeric: "tabular-nums", opacity: 0.8 } }, count),
+      selected && h("span", { "aria-hidden": "true", style: { position: "absolute", left: 0, right: 0, bottom: -1,
+        height: 2, borderRadius: 999, background: "var(--affordance-prominent-mark)" } }));
   }
 
   function Overview({ state, channelId, panelContext }) {
