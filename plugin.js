@@ -400,8 +400,8 @@ export function apply(ctx) {
     const jump = (item) => { setActiveId(item.id); open(item.id, item.threadRootId); };
 
     return h("div", { ref: listRef, onScroll,
-      style: { flex: 1, minHeight: 0, overflow: "auto", padding: "6px var(--space-panel-inset, 12px)",
-        display: "grid", gap: 2, alignContent: "start" } },
+      style: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "6px var(--space-panel-inset, 12px)",
+        display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 2, alignContent: "start" } },
       !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
         "You haven't sent a prompt in this chat yet."),
       items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
@@ -427,7 +427,7 @@ export function apply(ctx) {
     const src = session.media(a.previewUrl || a.url, "small", channelId) || session.media(a.url, undefined, channelId);
     return h("button", {
       type: "button", onClick: onOpen, title: item.name,
-      style: { position: "relative", padding: 0, border: "1px solid var(--border-image)", borderRadius: 6, overflow: "hidden",
+      style: { position: "relative", minWidth: 0, width: "100%", padding: 0, border: "1px solid var(--border-image)", borderRadius: 6, overflow: "hidden",
         aspectRatio: "1 / 1", background: "var(--bg-media-canvas)", cursor: "zoom-in" },
     },
       src && (a.kind === "image" || a.previewUrl)
@@ -521,14 +521,17 @@ export function apply(ctx) {
     }
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)", display: "grid", gap: 12, alignContent: "start" } },
+      // One column no wider than the panel, so wide images can't push the grid
+      // past it: never scroll sideways.
+      h("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "var(--space-panel-inset, 12px)",
+        display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, alignContent: "start" } },
         !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
           "No images, files, documents or diagrams in this chat yet."),
         items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
           "No artifact matches these filters."),
-        media.length > 0 && h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(88px, 1fr))", gap: 6 } },
+        media.length > 0 && h("div", { style: { display: "grid", minWidth: 0, gridTemplateColumns: "repeat(auto-fill, minmax(88px, 1fr))", gap: 6 } },
           media.map((item) => h(Thumb, { key: item.key, item, session, channelId, onOpen: () => openItem(item) }))),
-        rest.length > 0 && h("div", { style: { display: "grid", gap: 2 } },
+        rest.length > 0 && h("div", { style: { display: "grid", minWidth: 0, gridTemplateColumns: "minmax(0, 1fr)", gap: 2 } },
           rest.map((item) => h(ArtifactRow, { key: item.key, item, onOpen: () => openItem(item) }))),
       ),
       viewing && h(conv.ui.ImageViewer, { src: viewing.attachment.url, name: viewing.name, onClose: () => setViewing(null) }),
