@@ -350,6 +350,67 @@ export function apply(ctx) {
           color: "var(--text-link)" } }, "Clear"));
   }
 
+  const FILTER_ICON = ["M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z"];
+  const CHEVRON_ICON = ["M6 9l6 6l6 -6"];
+
+  // The same type filter as a dropdown of checkboxes, to sit beside a search field.
+  function KindDropdown({ filter, counts, label, emptyText }) {
+    const [open, setOpen] = React.useState(false);
+    const rootRef = React.useRef(null);
+    const buttonRef = React.useRef(null);
+    React.useEffect(() => {
+      if (!open) return;
+      const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false); };
+      const onKey = (e) => { if (e.key === "Escape") { setOpen(false); buttonRef.current?.focus(); } };
+      document.addEventListener("pointerdown", onDown, true);
+      document.addEventListener("keydown", onKey, true);
+      return () => {
+        document.removeEventListener("pointerdown", onDown, true);
+        document.removeEventListener("keydown", onKey, true);
+      };
+    }, [open]);
+    const n = filter.kinds.size;
+    const active = n > 0;
+    const kinds = KINDS.filter((k) => counts.has(k.id));
+    return h("div", { ref: rootRef, style: { position: "relative", flex: "0 0 auto" } },
+      h("button", {
+        ref: buttonRef, type: "button", "aria-haspopup": "true", "aria-expanded": open,
+        "aria-label": active ? `${label}: ${n} selected` : label, title: label,
+        onClick: () => setOpen(!open),
+        style: { display: "inline-flex", alignItems: "center", gap: 4, height: "100%", fontSize: 13,
+          padding: "5px 8px", borderRadius: 6, cursor: "pointer", whiteSpace: "nowrap",
+          border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
+          background: "transparent", color: active ? "var(--text-primary)" : "var(--text-secondary)" },
+      },
+        h(Icon, { paths: FILTER_ICON, size: 14 }),
+        "Type",
+        active && h("span", { style: { fontSize: 11, fontWeight: 600, minWidth: 16, padding: "0 4px", borderRadius: 999,
+          color: "var(--text-on-accent)", background: "var(--affordance-accent-prominent)", fontVariantNumeric: "tabular-nums" } }, n),
+        h(Icon, { paths: CHEVRON_ICON, size: 12 })),
+      open && h("div", {
+        role: "group", "aria-label": label,
+        style: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 20, minWidth: 200,
+          display: "grid", gap: 2, padding: 6, borderRadius: 8, border: "1px solid var(--border-standard)",
+          background: "var(--bg-float)", boxShadow: "var(--shadow-popover)" },
+      },
+        !kinds.length && h("p", { style: { ...muted, padding: "4px 6px" } }, emptyText),
+        kinds.map((k) => h("label", { key: k.id,
+          style: { display: "flex", alignItems: "center", gap: 8, padding: "5px 6px", borderRadius: 6, cursor: "pointer",
+            fontSize: 13, color: "var(--text-primary)" },
+          onMouseEnter: (e) => (e.currentTarget.style.background = "var(--affordance-subtle-hover)"),
+          onMouseLeave: (e) => (e.currentTarget.style.background = "transparent") },
+          h("input", { type: "checkbox", checked: filter.kinds.has(k.id), onChange: () => filter.toggle(k.id),
+            style: { margin: 0, accentColor: "var(--affordance-accent-prominent)" } }),
+          h("span", { style: { display: "inline-flex", color: "var(--text-secondary)" } }, h(Icon, { paths: k.paths, size: 14 })),
+          h("span", { style: { flex: 1 } }, k.label),
+          h("span", { style: { fontSize: 11, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums" } }, counts.get(k.id)))),
+        kinds.length > 0 && h("div", { style: { borderTop: "1px solid var(--border-standard)", marginTop: 2, paddingTop: 4 } },
+          h("button", { type: "button", onClick: filter.clear, disabled: !active,
+            style: { border: "none", background: "transparent", padding: "4px 6px", fontSize: 12,
+              cursor: active ? "pointer" : "default", color: active ? "var(--text-link)" : "var(--text-tertiary)" } },
+            "Clear selection"))));
+  }
+
   function PromptsTab({ items, history, open }) {
     const numbered = history === "complete";
     const [query, setQuery] = React.useState("");
@@ -393,17 +454,18 @@ export function apply(ctx) {
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
       h("div", { style: header },
+        h("div", { style: { display: "flex", alignItems: "stretch", gap: 6 } },
         h("input", {
           type: "search", value: query,
           placeholder: numbered ? `Search ${count}…` : "Search prompts…",
           "aria-label": "Search prompts", onChange: (e) => setQuery(e.target.value),
           onKeyDown: (e) => { if (e.key === "Enter" && shown.length) jump(shown[0]); },
-          style: { minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6,
+          style: { flex: 1, minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6,
             border: "1px solid var(--border-standard)", background: "transparent", color: "var(--text-primary)" },
         }),
+        h(KindDropdown, { filter, counts: kindCounts, label: "Show prompts that produced",
+          emptyText: "No prompt has produced an artifact yet." })),
         status && h("p", { role: "status", style: muted }, status),
-        h(KindFilter, { filter, counts: kindCounts, label: "Show prompts that produced",
-          chipTitle: (k) => `Prompts that produced ${k.label.toLowerCase()}s` }),
         filtering && h("p", { style: muted }, `${shown.length} of ${count} match`)),
       h("div", { ref: listRef, onScroll,
         style: { flex: 1, minHeight: 0, overflow: "auto", padding: "6px var(--space-panel-inset, 12px)",
