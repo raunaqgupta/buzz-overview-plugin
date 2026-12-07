@@ -136,10 +136,6 @@ function artifactsOf(row) {
     }
   });
   const text = row.sourceContent || row.content || "";
-  if (row.audience === "details" && text.trim()) {
-    out.push({ ...base, key: `${row.id}:details`, kind: "doc", type: "details",
-      name: titleOf(text), content: text });
-  }
   const fence = FENCE();
   let m;
   let n = 0;
@@ -415,7 +411,7 @@ export function apply(ctx) {
 
   function TypeBadge({ item }) {
     const label = { image: "IMG", video: "VID", textfile: item.markdown ? "MD" : "TXT", file: (item.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase(),
-      details: "DOC", mdblock: "MD", mermaid: "MMD", chart: "CHART", code: (item.lang || "CODE").slice(0, 5).toUpperCase() }[item.type] || "•";
+      mdblock: "MD", mermaid: "MMD", chart: "CHART", code: (item.lang || "CODE").slice(0, 5).toUpperCase() }[item.type] || "•";
     return h("span", {
       style: { flex: "0 0 auto", minWidth: 44, textAlign: "center", fontSize: 10, fontWeight: 600, letterSpacing: "0.04em",
         padding: "4px 4px", borderRadius: 4, color: "var(--text-secondary)", background: "var(--surface-inset)" },
@@ -474,7 +470,7 @@ export function apply(ctx) {
   function Detail({ item, session, channelId, onBack, onJump }) {
     let body;
     if (item.type === "textfile") body = h(TextFile, { item, session, channelId });
-    else if (item.type === "details" || item.type === "mdblock")
+    else if (item.type === "mdblock")
       body = h(conv.ui.Markdown, { content: item.content, session, scale: "document" });
     else if (item.type === "mermaid" || item.type === "chart" || item.type === "code")
       body = h(conv.ui.Markdown, { content: "```" + (item.lang || "") + "\n" + item.content + "\n```", session });
