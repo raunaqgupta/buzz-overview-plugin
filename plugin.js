@@ -16,6 +16,7 @@ const CODE_MIN_LINES = 12;
 const TEXT_FILE = /\.(md|markdown|mdx|txt|csv|json|ya?ml|log)$/i;
 const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
 const PDF_FILE = /\.pdf$/i;
+const SVG_FILE = /\.svg$/i;
 const FENCE = () => /(^|\n)(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)\n\2[ \t]*(?=\n|$)/g;
 
 const timeOf = (row) => row.createdAtMs ?? row.createdAt * 1000;
@@ -129,6 +130,8 @@ function artifactsOf(row) {
     const name = a.name || fileNameOf(a.url);
     if (a.kind === "image" || a.kind === "video") {
       out.push({ ...base, key, kind: a.kind, type: a.kind, name, attachment: a });
+    } else if (SVG_FILE.test(name) || a.mime === "image/svg+xml") {
+      out.push({ ...base, key, kind: "image", type: "image", name, attachment: a });
     } else if (TEXT_FILE.test(name) || (a.mime && a.mime.startsWith("text/"))) {
       out.push({ ...base, key, kind: "doc", type: "textfile", name, attachment: a,
         markdown: MARKDOWN_FILE.test(name) || a.mime === "text/markdown" });
@@ -429,7 +432,7 @@ export function apply(ctx) {
       style: { position: "relative", minWidth: 0, width: "100%", padding: 0, border: "1px solid var(--border-image)", borderRadius: 6, overflow: "hidden",
         aspectRatio: "1 / 1", background: "var(--bg-media-canvas)", cursor: "zoom-in" },
     },
-      src && (a.kind === "image" || a.previewUrl)
+      src && (item.kind === "image" || a.previewUrl)
         ? h("img", { src, alt: item.name, loading: "lazy", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } })
         : h("span", { style: { fontSize: 11, color: "var(--text-on-media)" } }, "▶ Video"),
       a.kind === "video" && h("span", { style: { position: "absolute", right: 4, bottom: 4, fontSize: 10, padding: "1px 4px",
