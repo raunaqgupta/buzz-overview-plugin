@@ -2,5 +2,8 @@
   "id": "raunaq.overview",
   "name": "Overview",
   "apiVersion": 1,
-  "description": "A header button in every chat that opens an overview of the session: your prompts and the artifacts the chat produced, in two tabs."
+  "description": "A header button in every chat that opens an overview of the session: your prompts and the artifacts the chat produced, in two tabs.",
+  "discovery": {
+    "category": "productivity"
+  }
 }
