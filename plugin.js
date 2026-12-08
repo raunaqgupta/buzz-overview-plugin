@@ -218,6 +218,11 @@ export function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
   const conv = ctx.conversation;
+  // Buzz's own controls, so the panel looks and behaves like the rest of the app.
+  // `MessageListRow` marks a host with every control used here (Buzz 1.0.14+).
+  const ui = ctx.reflect.get("ui");
+  if (!ui || !ui.MessageListRow || !ui.SearchField || !ui.menuItemKinds)
+    throw new Error("Overview needs Buzz 1.0.14 or later. Update Buzz to use it.");
 
   function Icon({ paths, size = 16, strokeWidth = 2 }) {
     const rem = `${size / 16}rem`;
@@ -226,6 +231,7 @@ export function apply(ctx) {
       "aria-hidden": "true", focusable: "false" },
       paths.map((d) => h("path", { key: d, d })));
   }
+  const kindOf = (id) => KINDS.find((k) => k.id === id) || KINDS[KINDS.length - 1];
 
   function useRelay() {
     return React.useSyncExternalStore(ctx.relay.subscribe, ctx.relay.snapshot);
@@ -268,71 +274,57 @@ export function apply(ctx) {
     return complete ? "complete" : blocked ? "partial" : "reading";
   }
 
-  // The host's toolbar IconButton markup, matching Terminal and the actions menu.
   function Launcher({ context, pressed, toggle }) {
-    return h("button", {
-      type: "button",
-      "data-buzz-ui": "",
-      className: "buzz-button",
-      "data-variant": "ghost",
-      "data-size": "sm",
-      "data-icon-variant": "ghost",
-      "data-icon-size": "toolbar",
-      "data-icon-shape": "control",
+    return h(ui.IconButton, {
+      icon: h(Icon, { paths: OVERVIEW_ICON, size: 16 }),
       "aria-label": "Overview",
       title: "Overview",
-      "aria-expanded": pressed,
-      onClick: (e) => { e.currentTarget.focus(); toggle(context.channelId); },
-    }, h("span", { className: "buzz-button-label" }, h(Icon, { paths: OVERVIEW_ICON, size: 16 })));
+      "aria-expanded": !!pressed,
+      onClick: () => toggle(context.channelId),
+    });
   }
 
   const muted = { color: "var(--text-secondary)", fontSize: 12, margin: 0 };
-  const header = { display: "grid", gap: 6, padding: "8px var(--space-panel-inset, 12px)",
-    borderBottom: "1px solid var(--border-standard)" };
+  const inset = "var(--space-panel-inset, 12px)";
+  const scroller = { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden",
+    display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignContent: "start" };
+
+  // An empty list: nothing yet, or nothing matching the filters (with a way out).
+  function Empty({ title, description, clear }) {
+    return h(ui.EmptyState, { title, description, frame: "none", level: 4,
+      action: clear ? h(ui.Button, { size: "sm", onClick: clear }, "Clear filters") : undefined });
+  }
 
   // ---- Prompts tab --------------------------------------------------------
 
   function PromptRow({ item, numbered, active, onJump, onArtifact }) {
-    const [hover, setHover] = React.useState(false);
-    return h("button", {
-      type: "button",
-      onClick: onJump,
-      title: item.full.length > PREVIEW_CHARS ? item.full.slice(0, 1200) : undefined,
-      "aria-current": active ? "true" : undefined,
-      onMouseEnter: () => setHover(true),
-      onMouseLeave: () => setHover(false),
-      style: {
-        display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 10, rowGap: 2,
-        width: "100%", textAlign: "left", padding: "8px 10px", border: "none",
-        borderLeft: `2px solid ${active ? "var(--text-link)" : "transparent"}`,
-        borderRadius: 6, cursor: "pointer", color: "var(--text-primary)",
-        background: active || hover ? "var(--affordance-subtle-hover)" : "transparent",
-      },
-    },
-      h("span", { style: { gridRow: "1 / span 2", minWidth: numbered ? 22 : 10, fontSize: numbered ? 11 : 13,
-        fontWeight: 600, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums",
-        paddingTop: numbered ? 2 : 0, lineHeight: numbered ? undefined : 1.4 } }, numbered ? item.n : "•"),
-      h("span", { style: { fontSize: 13, lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2,
-        WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" } },
-        item.preview.length > PREVIEW_CHARS ? `${item.preview.slice(0, PREVIEW_CHARS - 1)}…` : item.preview),
-      h("span", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 11, color: "var(--text-tertiary)" } },
-        h("span", null, when(item.at) + (item.threadRootId ? " · in thread" : "") + (item.failed ? " · not sent" : "")),
-        KINDS.filter((k) => item.artifacts.has(k.id)).map((k) =>
-          h(ArtifactBadge, { key: k.id, kind: k, entry: item.artifacts.get(k.id), onOpen: onArtifact }))),
+    const kinds = KINDS.filter((k) => item.artifacts.has(k.id));
+    const preview = item.preview.length > PREVIEW_CHARS ? `${item.preview.slice(0, PREVIEW_CHARS - 1)}…` : item.preview;
+    const meta = when(item.at) + (item.threadRootId ? " · in thread" : "") + (item.failed ? " · not sent" : "");
+    return h("div", { style: { display: "grid", minWidth: 0 } },
+      h(ui.NavigationItem, {
+        selected: active, current: "true", multiline: true, onClick: onJump,
+        "aria-label": `${numbered ? `Prompt ${item.n}: ` : ""}${preview}`,
+        label: h("span", { style: { display: "grid", gap: 2, minWidth: 0 } },
+          h("span", { style: { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+            overflow: "hidden", wordBreak: "break-word" } },
+            numbered && h("span", { style: { color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums",
+              marginInlineEnd: 6 } }, item.n),
+            preview),
+          h("span", { style: { fontSize: 11, color: "var(--text-tertiary)" } }, meta)),
+      }),
+      kinds.length > 0 && h("div", { style: { display: "flex", flexWrap: "wrap", gap: 2,
+        paddingInlineStart: "var(--space-2, 8px)", paddingBottom: 2 } },
+        kinds.map((k) => h(ArtifactJump, { key: k.id, kind: k, entry: item.artifacts.get(k.id), onOpen: onArtifact }))),
     );
   }
 
-  function ArtifactBadge({ kind, entry, onOpen }) {
-    const label = `${entry.count} ${kind.label.toLowerCase()}${entry.count > 1 ? "s" : ""}`;
-    return h("span", {
-      role: "button", tabIndex: 0, title: `${label}: show the first one`, "aria-label": `${label}: show the first one`,
-      onClick: (e) => { e.stopPropagation(); onOpen(entry); },
-      onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onOpen(entry); } },
-      style: { display: "inline-flex", alignItems: "center", gap: 2, padding: "1px 4px", borderRadius: 4,
-        color: "var(--text-secondary)", background: "var(--surface-inset)", cursor: "pointer" },
-    },
-      h(Icon, { paths: kind.paths, size: 12 }),
-      entry.count > 1 && h("span", { style: { fontSize: 10, fontVariantNumeric: "tabular-nums" } }, entry.count));
+  // One kind of artifact the replies to a prompt made: shows the first one.
+  function ArtifactJump({ kind, entry, onOpen }) {
+    const label = `${entry.count} ${kind.label.toLowerCase()}${entry.count > 1 ? "s" : ""}: show the first one`;
+    return h(ui.Button, { size: "sm", variant: "ghost", title: label, "aria-label": label, onClick: () => onOpen(entry) },
+      h("span", { style: { display: "inline-flex", alignItems: "center", gap: 4, fontVariantNumeric: "tabular-nums" } },
+        h(Icon, { paths: kind.paths, size: 14 }), entry.count));
   }
 
   // The artifact-type filter: any number of types on at once (an item matches
@@ -347,66 +339,26 @@ export function apply(ctx) {
     return { kinds, toggle, clear: () => setKinds(new Set()) };
   }
 
-  const CHEVRON_ICON = ["M6 9l6 6l6 -6"];
+  const FILTER_ICON = ["M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z"];
 
-  // The artifact-type filter as a dropdown of checkboxes, beside the search field.
-  function KindDropdown({ filter, counts, label, emptyText }) {
-    const [open, setOpen] = React.useState(false);
-    const rootRef = React.useRef(null);
-    const buttonRef = React.useRef(null);
-    React.useEffect(() => {
-      if (!open) return;
-      const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false); };
-      const onKey = (e) => { if (e.key === "Escape") { setOpen(false); buttonRef.current?.focus(); } };
-      document.addEventListener("pointerdown", onDown, true);
-      document.addEventListener("keydown", onKey, true);
-      return () => {
-        document.removeEventListener("pointerdown", onDown, true);
-        document.removeEventListener("keydown", onKey, true);
-      };
-    }, [open]);
+  // The artifact-type filter as the host's menu of checkboxes, beside the search field.
+  function KindMenu({ filter, counts }) {
     const n = filter.kinds.size;
-    const active = n > 0;
     const kinds = KINDS.filter((k) => counts.has(k.id));
-    return h("div", { ref: rootRef, style: { position: "relative", flex: "0 0 auto" } },
-      h("button", {
-        ref: buttonRef, type: "button", "aria-haspopup": "true", "aria-expanded": open,
-        "aria-label": active ? `${label}: ${n} selected` : label, title: label,
-        onClick: () => setOpen(!open),
-        style: { display: "inline-flex", alignItems: "center", gap: 4, height: "100%", fontSize: 13,
-          padding: "5px 8px", borderRadius: 6, cursor: "pointer", whiteSpace: "nowrap",
-          border: `1px solid ${active ? "var(--affordance-accent-prominent)" : "var(--border-standard)"}`,
-          background: "transparent", color: active ? "var(--text-primary)" : "var(--text-secondary)" },
-      },
-        "Artifact type",
-        active && h("span", { style: { fontSize: 11, fontWeight: 600, minWidth: 16, padding: "0 4px", borderRadius: 999,
-          color: "var(--text-on-accent)", background: "var(--affordance-accent-prominent)", fontVariantNumeric: "tabular-nums" } }, n),
-        h(Icon, { paths: CHEVRON_ICON, size: 12 })),
-      open && h("div", {
-        role: "group", "aria-label": label,
-        style: { position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 20, minWidth: 200,
-          display: "grid", gap: 2, padding: 6, borderRadius: 8, border: "1px solid var(--border-standard)",
-          background: "var(--bg-float)", boxShadow: "var(--shadow-popover)" },
-      },
-        !kinds.length && h("p", { style: { ...muted, padding: "4px 6px" } }, emptyText),
-        kinds.map((k) => h("label", { key: k.id,
-          style: { display: "flex", alignItems: "center", gap: 8, padding: "5px 6px", borderRadius: 6, cursor: "pointer",
-            fontSize: 13, color: "var(--text-primary)" },
-          onMouseEnter: (e) => (e.currentTarget.style.background = "var(--affordance-subtle-hover)"),
-          onMouseLeave: (e) => (e.currentTarget.style.background = "transparent") },
-          h("input", { type: "checkbox", checked: filter.kinds.has(k.id), onChange: () => filter.toggle(k.id),
-            style: { margin: 0, accentColor: "var(--affordance-accent-prominent)" } }),
-          h("span", { style: { display: "inline-flex", color: "var(--text-secondary)" } }, h(Icon, { paths: k.paths, size: 14 })),
-          h("span", { style: { flex: 1 } }, k.label),
-          h("span", { style: { fontSize: 11, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums" } }, counts.get(k.id)))),
-        kinds.length > 0 && h("div", { style: { borderTop: "1px solid var(--border-standard)", marginTop: 2, paddingTop: 4 } },
-          h("button", { type: "button", onClick: filter.clear, disabled: !active,
-            style: { border: "none", background: "transparent", padding: "4px 6px", fontSize: 12,
-              cursor: active ? "pointer" : "default", color: active ? "var(--text-link)" : "var(--text-tertiary)" } },
-            "Clear selection"))));
+    const items = kinds.length
+      ? [
+          ...kinds.map((k) => ({ kind: "checkbox", label: k.label, description: `${counts.get(k.id)} in this chat`,
+            checked: filter.kinds.has(k.id), onCheckedChange: () => filter.toggle(k.id) })),
+          { kind: "separator" },
+          { label: "Clear selection", onSelect: filter.clear, disabled: n === 0 },
+        ]
+      : [{ kind: "note", text: "No artifacts in this chat yet." }];
+    return h(ui.Menu, { items, align: "end", icon: h(Icon, { paths: FILTER_ICON, size: 16 }),
+      label: n ? `Type · ${n}` : "Type",
+      "aria-label": n ? `Artifact type: ${n} selected` : "Artifact type" });
   }
 
-  function PromptsTab({ items, shown, filtering, history, open }) {
+  function PromptsTab({ items, shown, filtering, clear, history, open }) {
     const numbered = history === "complete";
     const [activeId, setActiveId] = React.useState(null);
     const listRef = React.useRef(null);
@@ -424,13 +376,11 @@ export function apply(ctx) {
 
     const jump = (item) => { setActiveId(item.id); open(item.id, item.threadRootId); };
 
-    return h("div", { ref: listRef, onScroll,
-      style: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "6px var(--space-panel-inset, 12px)",
-        display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 2, alignContent: "start" } },
-      !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
-        "You haven't sent a prompt in this chat yet."),
-      items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
-        "No prompt matches these filters."),
+    return h("div", { ref: listRef, onScroll, style: { ...scroller, gap: 2, padding: `6px ${inset}` } },
+      !items.length && history !== "reading" && h(Empty, { title: "No prompts yet",
+        description: "You haven't sent a prompt in this chat yet." }),
+      items.length > 0 && !shown.length && h(Empty, { title: "No matches",
+        description: "No prompt matches these filters.", clear }),
       shown.map((item) => h(PromptRow, { key: item.id, item, numbered, active: item.id === activeId, onJump: () => jump(item),
         onArtifact: (entry) => { setActiveId(item.id); open(entry.messageId, entry.threadRootId); } })),
     );
@@ -438,13 +388,9 @@ export function apply(ctx) {
 
   // ---- Artifacts tab ------------------------------------------------------
 
-  function TypeBadge({ item }) {
-    const label = { image: "IMG", video: "VID", textfile: item.markdown ? "MD" : "TXT", file: (item.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase(),
+  function typeLabel(item) {
+    return { image: "IMG", video: "VID", textfile: item.markdown ? "MD" : "TXT", file: (item.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase(),
       mdblock: "MD", mermaid: "MMD", chart: "CHART", code: (item.lang || "CODE").slice(0, 5).toUpperCase() }[item.type] || "•";
-    return h("span", {
-      style: { flex: "0 0 auto", minWidth: 44, textAlign: "center", fontSize: 10, fontWeight: 600, letterSpacing: "0.04em",
-        padding: "4px 4px", borderRadius: 4, color: "var(--text-secondary)", background: "var(--surface-inset)" },
-    }, label);
   }
 
   function useSvgUrl(src, enabled) {
@@ -458,13 +404,14 @@ export function apply(ctx) {
     return enabled ? url : null;
   }
 
+  // Media thumbnails stay custom: the host has no gallery tile.
   function Thumb({ item, session, channelId, onOpen }) {
     const a = item.attachment;
     const svgSrc = useSvgUrl(item.svg && session.media(a.url, undefined, channelId), !!item.svg);
     const src = item.svg ? svgSrc
       : session.media(a.previewUrl || a.url, "small", channelId) || session.media(a.url, undefined, channelId);
     return h("button", {
-      type: "button", onClick: onOpen, title: item.name,
+      type: "button", onClick: onOpen, title: item.name, "aria-label": item.name,
       style: { position: "relative", minWidth: 0, width: "100%", padding: 0, border: "1px solid var(--border-image)", borderRadius: 6, overflow: "hidden",
         aspectRatio: "1 / 1", background: item.svg ? "#ffffff" : "var(--bg-media-canvas)", cursor: "zoom-in" },
     },
@@ -477,17 +424,15 @@ export function apply(ctx) {
   }
 
   function ArtifactRow({ item, onOpen }) {
-    return h("button", {
-      type: "button", onClick: onOpen,
-      style: { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "6px 8px",
-        border: "none", borderRadius: 6, background: "transparent", cursor: "pointer", color: "var(--text-primary)" },
-      onMouseEnter: (e) => (e.currentTarget.style.background = "var(--affordance-subtle-hover)"),
-      onMouseLeave: (e) => (e.currentTarget.style.background = "transparent"),
-    },
-      h(TypeBadge, { item }),
-      h("span", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13 } }, item.name),
-      h("span", { style: { flex: "0 0 auto", fontSize: 11, color: "var(--text-tertiary)" } }, when(item.at)),
-    );
+    return h(ui.NavigationItem, {
+      icon: h(Icon, { paths: kindOf(item.kind).paths, size: 16 }),
+      label: item.name,
+      "aria-label": `${item.name}, ${kindOf(item.kind).label.toLowerCase()}`,
+      onClick: onOpen,
+      trailing: h("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-tertiary)" } },
+        h(ui.Badge, null, typeLabel(item)),
+        h(ui.RelativeTime, { time: Math.floor(item.at / 1000), format: "short" })),
+    });
   }
 
   function TextFile({ item, session, channelId }) {
@@ -502,12 +447,16 @@ export function apply(ctx) {
         .catch(() => !ac.signal.aborted && setState({ status: "error" }));
       return () => ac.abort();
     }, [item.key]);
-    if (state.status === "loading") return h("p", { style: { color: "var(--text-secondary)" } }, "Loading…");
+    if (state.status === "loading") return h(ui.LoadingRegion, { pending: true, label: "Loading file" });
     if (state.status === "error")
-      return h("p", { style: { color: "var(--text-secondary)" } }, "Couldn't load this file here. Use Open file or Show in chat.");
+      return h(Empty, { title: "Couldn't load this file here", description: "Use Open file or Show in chat." });
     if (item.markdown) return h(conv.ui.Markdown, { content: state.text, session, scale: "document" });
     return h("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12, margin: 0 } }, state.text);
   }
+
+  const BACK_ICON = ["M5 12l14 0", "M5 12l6 6", "M5 12l6 -6"];
+  const openLink = (src, name) => h("a", { href: src, target: "_blank", rel: "noreferrer", download: name,
+    style: { fontSize: 13, whiteSpace: "nowrap" } }, "Open file");
 
   function Detail({ item, session, channelId, onBack, onJump }) {
     let body;
@@ -518,22 +467,19 @@ export function apply(ctx) {
       body = h(conv.ui.Markdown, { content: "```" + (item.lang || "") + "\n" + item.content + "\n```", session });
     else if (item.type === "file") {
       const src = session.media(item.attachment.url, undefined, channelId);
-      body = h("div", { style: { display: "grid", gap: 8 } },
-        h("p", null, item.name),
-        item.attachment.mime && h("p", { style: { color: "var(--text-secondary)", fontSize: 12 } }, item.attachment.mime),
-        src && h("a", { href: src, target: "_blank", rel: "noreferrer", download: item.name }, "Open file"));
+      body = h(ui.EmptyState, { title: item.name, description: item.attachment.mime || undefined, level: 4,
+        icon: h(Icon, { paths: kindOf(item.kind).paths, size: 24 }), action: src ? openLink(src, item.name) : undefined });
     }
     const fileSrc = item.attachment && item.type === "textfile" && session.media(item.attachment.url, undefined, channelId);
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "8px var(--space-panel-inset, 12px)",
+      h("div", { style: { display: "flex", alignItems: "center", gap: "var(--space-2, 8px)", padding: `6px ${inset}`,
         borderBottom: "1px solid var(--border-standard)" } },
-        h("button", { type: "button", onClick: onBack, "aria-label": "Back to all artifacts",
-          style: { border: "none", background: "transparent", cursor: "pointer", color: "var(--text-secondary)", fontSize: 13, padding: "2px 4px" } }, "← All"),
+        h(ui.IconButton, { icon: h(Icon, { paths: BACK_ICON, size: 16 }), "aria-label": "Back to all artifacts",
+          title: "Back to all artifacts", onClick: onBack }),
         h("span", { style: { flex: 1, minWidth: 0, fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, item.name),
-        fileSrc && h("a", { href: fileSrc, target: "_blank", rel: "noreferrer", style: { fontSize: 12 } }, "Open file"),
-        h("button", { type: "button", onClick: onJump,
-          style: { border: "none", background: "transparent", cursor: "pointer", color: "var(--text-link)", fontSize: 12 } }, "Show in chat")),
-      h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)" } }, body));
+        fileSrc && openLink(fileSrc, item.name),
+        h(ui.Button, { size: "sm", variant: "ghost", onClick: onJump }, "Show in chat")),
+      h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: inset } }, body));
   }
 
   function MediaViewer({ item, session, channelId, onClose }) {
@@ -542,7 +488,7 @@ export function apply(ctx) {
     return h(conv.ui.ImageViewer, { src: item.svg ? svgSrc : item.attachment.url, name: item.name, onClose });
   }
 
-  function ArtifactsTab({ items, shown, history, session, channelId, panelContext, open }) {
+  function ArtifactsTab({ items, shown, clear, history, session, channelId, panelContext, open }) {
     const [selected, setSelected] = React.useState(null);
     const [viewing, setViewing] = React.useState(null);
 
@@ -567,12 +513,11 @@ export function apply(ctx) {
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
       // One column no wider than the panel, so wide images can't push the grid
       // past it: never scroll sideways.
-      h("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "var(--space-panel-inset, 12px)",
-        display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, alignContent: "start" } },
-        !items.length && history !== "reading" && h("p", { style: { ...muted, fontSize: 13 } },
-          "No images, files, documents or diagrams in this chat yet."),
-        items.length > 0 && !shown.length && h("p", { style: { ...muted, fontSize: 13 } },
-          "No artifact matches these filters."),
+      h("div", { style: { ...scroller, gap: 12, padding: inset } },
+        !items.length && history !== "reading" && h(Empty, { title: "No artifacts yet",
+          description: "No images, files, documents or diagrams in this chat yet." }),
+        items.length > 0 && !shown.length && h(Empty, { title: "No matches",
+          description: "No artifact matches these filters.", clear }),
         media.length > 0 && h("div", { style: { display: "grid", minWidth: 0, gridTemplateColumns: "repeat(auto-fill, minmax(88px, 1fr))", gap: 6 } },
           media.map((item) => h(Thumb, { key: item.key, item, session, channelId, onOpen: () => openItem(item) }))),
         rest.length > 0 && h("div", { style: { display: "grid", minWidth: 0, gridTemplateColumns: "minmax(0, 1fr)", gap: 2 } },
@@ -582,50 +527,12 @@ export function apply(ctx) {
     );
   }
 
-  // ---- Overview: the tab bar and the shared history ------------------------
+  // ---- Overview: the tabs and the shared history ---------------------------
 
   const TABS = [
     { id: "prompts", label: "Prompts" },
     { id: "artifacts", label: "Artifacts" },
   ];
-
-  function TabBar({ tab, setTab, counts }) {
-    const refs = React.useRef({});
-    const onKeyDown = (e) => {
-      const i = TABS.findIndex((t) => t.id === tab);
-      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-      if (!step) return;
-      e.preventDefault();
-      const next = TABS[(i + step + TABS.length) % TABS.length].id;
-      setTab(next);
-      refs.current[next]?.focus();
-    };
-    // Drawn like the host's `panel` tabs: text tabs with an underline bar, no fill.
-    return h("div", { role: "tablist", "aria-label": "Overview", onKeyDown,
-      style: { display: "flex", alignItems: "center", gap: "var(--space-5, 20px)",
-        padding: "0 var(--space-panel-inset, 12px)", borderBottom: "1px solid var(--border-standard)" } },
-      TABS.map((t) => h(Tab, { key: t.id, t, selected: t.id === tab, count: counts[t.id],
-        setRef: (el) => { refs.current[t.id] = el; }, onSelect: () => setTab(t.id) })));
-  }
-
-  function Tab({ t, selected, count, setRef, onSelect }) {
-    const [hover, setHover] = React.useState(false);
-    return h("button", {
-      ref: setRef, type: "button", role: "tab", id: `overview-tab-${t.id}`, "aria-selected": selected,
-      "aria-controls": `overview-panel-${t.id}`, tabIndex: selected ? 0 : -1,
-      onClick: onSelect,
-      onMouseEnter: () => setHover(true),
-      onMouseLeave: () => setHover(false),
-      style: { position: "relative", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6,
-        height: "2.25rem", padding: 0, margin: 0, border: 0, borderRadius: 0, boxShadow: "none",
-        appearance: "none", background: "transparent", font: "inherit", fontSize: 13, cursor: "pointer",
-        color: selected ? "var(--text-accent)" : hover ? "var(--text-standard)" : "var(--text-metadata)" },
-    },
-      t.label,
-      h("span", { style: { fontSize: 11, fontVariantNumeric: "tabular-nums", opacity: 0.8 } }, count),
-      selected && h("span", { "aria-hidden": "true", style: { position: "absolute", left: 0, right: 0, bottom: -1,
-        height: 2, borderRadius: 999, background: "var(--affordance-prominent-mark)" } }));
-  }
 
   function Overview({ state, channelId, panelContext }) {
     const session = state.session;
@@ -651,6 +558,7 @@ export function apply(ctx) {
     const q = query.trim().toLowerCase();
     const kinds = filter.kinds;
     const filtering = !!q || kinds.size > 0;
+    const clear = () => { setQuery(""); filter.clear(); };
     const shownPrompts = React.useMemo(() => !filtering ? prompts : prompts.filter((i) =>
       (!q || i.full.toLowerCase().includes(q)) && (!kinds.size || [...kinds].some((k) => i.artifacts.has(k)))),
     [prompts, filtering, q, kinds]);
@@ -670,40 +578,37 @@ export function apply(ctx) {
       ...(threadRootId ? { threadRootId } : {}),
     });
 
-    const jumpFirst = () => {
-      const first = tab === "prompts" ? shownPrompts[0] : null;
+    // Enter in the search field opens the first matching prompt.
+    const onSearchKey = (e) => {
+      if (e.key !== "Enter" || tab !== "prompts" || !(e.target instanceof HTMLInputElement)) return;
+      const first = shownPrompts[0];
       if (first) open(first.id, first.threadRootId);
     };
-    const status = history === "reading"
-      ? "Reading the whole chat…"
-      : history === "partial"
-        ? "Showing the most recent part of this chat. It's too long for Buzz to hold in full, so older messages are left out."
-        : null;
-    const countOf = (shown, all) => (filtering ? `${shown.length}/${all.length}` : all.length);
+    const countOf = (shown, all) => (filtering ? `${shown.length}/${all.length}` : String(all.length));
 
     // Both tabs stay mounted, so each keeps its scroll and open item.
     const pane = (id, child) => h("div", {
-      role: "tabpanel", id: `overview-panel-${id}`, "aria-labelledby": `overview-tab-${id}`, hidden: tab !== id,
+      hidden: tab !== id,
       style: { flex: 1, minHeight: 0, display: tab === id ? "flex" : "none", flexDirection: "column" },
     }, child);
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: { ...header, borderBottom: "none", paddingBottom: 2 } },
-        h("div", { style: { display: "flex", alignItems: "stretch", gap: 6 } },
-          h("input", {
-            type: "search", value: query, placeholder: "Search prompts and artifacts…",
-            "aria-label": "Search prompts and artifacts", onChange: (e) => setQuery(e.target.value),
-            onKeyDown: (e) => { if (e.key === "Enter") jumpFirst(); },
-            style: { flex: 1, minWidth: 0, fontSize: 13, padding: "5px 8px", borderRadius: 6,
-              border: "1px solid var(--border-standard)", background: "transparent", color: "var(--text-primary)" },
-          }),
-          h(KindDropdown, { filter, counts: kindCounts, label: "Artifact type",
-            emptyText: "No artifacts in this chat yet." })),
-        status && h("p", { role: "status", style: muted }, status)),
-      h(TabBar, { tab, setTab, counts: {
-        prompts: countOf(shownPrompts, prompts), artifacts: countOf(shownArtifacts, artifacts) } }),
-      pane("prompts", h(PromptsTab, { items: prompts, shown: shownPrompts, filtering, history, open })),
-      pane("artifacts", h(ArtifactsTab, { items: artifacts, shown: shownArtifacts, history, session, channelId, panelContext, open })),
+      h("div", { style: { display: "grid", gap: 6, padding: `8px ${inset} 2px` } },
+        h("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
+          h("div", { style: { flex: 1, minWidth: 0 }, onKeyDown: onSearchKey },
+            h(ui.SearchField, { value: query, onValueChange: setQuery, variant: "compact",
+              label: "Search prompts and artifacts", placeholder: "Search prompts and artifacts…" })),
+          h(KindMenu, { filter, counts: kindCounts })),
+        h(ui.LoadingRegion, { pending: history === "reading", label: "Reading the whole chat…" }),
+        history === "partial" && h("p", { role: "status", style: muted },
+          "Showing the most recent part of this chat. It's too long for Buzz to hold in full, so older messages are left out.")),
+      h(ui.Tabs, {
+        label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
+        items: TABS.map((t) => ({ value: t.id, label: t.label,
+          trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
+      }),
+      pane("prompts", h(PromptsTab, { items: prompts, shown: shownPrompts, filtering, clear, history, open })),
+      pane("artifacts", h(ArtifactsTab, { items: artifacts, shown: shownArtifacts, clear, history, session, channelId, panelContext, open })),
     );
   }
 
@@ -714,8 +619,8 @@ export function apply(ctx) {
       (!channelContext || state.scope === channelContext.scope);
     if (ctx.panels.useTabTitle) ctx.panels.useTabTitle("Overview");
     if (!ready)
-      return h("p", { role: "status", style: { padding: "var(--space-panel-inset, 12px)", color: "var(--text-secondary)" } },
-        "The overview is unavailable while the connection recovers.");
+      return h("div", { role: "status", style: { padding: inset } },
+        h(Empty, { title: "Overview unavailable", description: "It comes back once the connection recovers." }));
     return h(Overview, { key: `${state.scope}:${state.generation}:${channelId}`, state, channelId, panelContext: context });
   }
 

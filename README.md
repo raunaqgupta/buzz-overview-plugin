@@ -31,5 +31,7 @@ shows matches out of the total while filtering.
 
 ## Install
 
+Needs Buzz 1.0.14 or later: the panel is built from Buzz's own UI controls.
+
 In Buzz: **Settings → Plugins → Manage plugins → Add**, then add from Git with
 `raunaqgupta/buzz-overview-plugin`. Or ask your Buzz agent to install it from that repository.
