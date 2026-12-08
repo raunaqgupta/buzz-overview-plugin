@@ -15,9 +15,9 @@ Both tabs sort attachments and blocks into the same types:
 
 | Type | What counts |
 | --- | --- |
-| Image | image attachments |
+| Image | image attachments, including SVG files |
 | Video | video attachments |
-| Document | markdown/text file attachments, ```md blocks |
+| Document | PDF and markdown/text file attachments, ```md blocks |
 | Diagram | `mermaid` and `buzz-chart` blocks |
 | Code | code blocks of 12+ lines |
 | File | any other attachment |
