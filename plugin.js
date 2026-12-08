@@ -17,6 +17,29 @@ const TEXT_FILE = /\.(md|markdown|mdx|txt|csv|json|ya?ml|log)$/i;
 const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
 const PDF_FILE = /\.pdf$/i;
 const SVG_FILE = /\.svg$/i;
+const SVG_MAX_BYTES = 5 * 1024 * 1024;
+
+// The media server doesn't serve SVG attachments as images, so an <img> pointed at
+// them shows a broken icon. Fetch the file, check it is an <svg> document, and
+// show it from an image/svg+xml blob URL instead (as the Inline SVG attachment
+// renderer plugin does). Drawn through <img>, an SVG runs no scripts and loads
+// nothing external. Cached per source for the life of the plugin.
+const svgUrls = new Map();
+function svgUrl(src) {
+  if (!svgUrls.has(src)) {
+    const p = fetch(src)
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+      .then((text) => {
+        if (text.length > SVG_MAX_BYTES) throw new Error("too big");
+        const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+        if (doc.getElementsByTagName("parsererror").length || doc.documentElement.localName !== "svg") throw new Error("not svg");
+        return URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+      });
+    p.catch(() => svgUrls.delete(src));
+    svgUrls.set(src, p);
+  }
+  return svgUrls.get(src);
+}
 const FENCE = () => /(^|\n)(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)\n\2[ \t]*(?=\n|$)/g;
 
 const timeOf = (row) => row.createdAtMs ?? row.createdAt * 1000;
@@ -131,7 +154,7 @@ function artifactsOf(row) {
     if (a.kind === "image" || a.kind === "video") {
       out.push({ ...base, key, kind: a.kind, type: a.kind, name, attachment: a });
     } else if (SVG_FILE.test(name) || a.mime === "image/svg+xml") {
-      out.push({ ...base, key, kind: "image", type: "image", name, attachment: a });
+      out.push({ ...base, key, kind: "image", type: "image", name, attachment: a, svg: true });
     } else if (TEXT_FILE.test(name) || (a.mime && a.mime.startsWith("text/"))) {
       out.push({ ...base, key, kind: "doc", type: "textfile", name, attachment: a,
         markdown: MARKDOWN_FILE.test(name) || a.mime === "text/markdown" });
@@ -424,17 +447,30 @@ export function apply(ctx) {
     }, label);
   }
 
+  function useSvgUrl(src, enabled) {
+    const [url, setUrl] = React.useState(null);
+    React.useEffect(() => {
+      if (!enabled || !src) return;
+      let live = true;
+      svgUrl(src).then((u) => live && setUrl(u), () => live && setUrl(null));
+      return () => { live = false; };
+    }, [src, enabled]);
+    return enabled ? url : null;
+  }
+
   function Thumb({ item, session, channelId, onOpen }) {
     const a = item.attachment;
-    const src = session.media(a.previewUrl || a.url, "small", channelId) || session.media(a.url, undefined, channelId);
+    const svgSrc = useSvgUrl(item.svg && session.media(a.url, undefined, channelId), !!item.svg);
+    const src = item.svg ? svgSrc
+      : session.media(a.previewUrl || a.url, "small", channelId) || session.media(a.url, undefined, channelId);
     return h("button", {
       type: "button", onClick: onOpen, title: item.name,
       style: { position: "relative", minWidth: 0, width: "100%", padding: 0, border: "1px solid var(--border-image)", borderRadius: 6, overflow: "hidden",
-        aspectRatio: "1 / 1", background: "var(--bg-media-canvas)", cursor: "zoom-in" },
+        aspectRatio: "1 / 1", background: item.svg ? "#ffffff" : "var(--bg-media-canvas)", cursor: "zoom-in" },
     },
       src && (item.kind === "image" || a.previewUrl)
-        ? h("img", { src, alt: item.name, loading: "lazy", style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } })
-        : h("span", { style: { fontSize: 11, color: "var(--text-on-media)" } }, "▶ Video"),
+        ? h("img", { src, alt: item.name, loading: "lazy", style: { width: "100%", height: "100%", objectFit: item.svg ? "contain" : "cover", display: "block" } })
+        : h("span", { style: { fontSize: 11, color: item.svg ? "var(--text-tertiary)" : "var(--text-on-media)" } }, item.svg ? "SVG" : "▶ Video"),
       a.kind === "video" && h("span", { style: { position: "absolute", right: 4, bottom: 4, fontSize: 10, padding: "1px 4px",
         borderRadius: 3, color: "var(--text-on-media)", background: "var(--bg-media-glass)" } }, "▶"),
     );
@@ -500,6 +536,12 @@ export function apply(ctx) {
       h("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: "var(--space-panel-inset, 12px)" } }, body));
   }
 
+  function MediaViewer({ item, session, channelId, onClose }) {
+    const svgSrc = useSvgUrl(item.svg && session.media(item.attachment.url, undefined, channelId), !!item.svg);
+    if (item.svg && !svgSrc) return null;
+    return h(conv.ui.ImageViewer, { src: item.svg ? svgSrc : item.attachment.url, name: item.name, onClose });
+  }
+
   function ArtifactsTab({ items, shown, history, session, channelId, panelContext, open }) {
     const [selected, setSelected] = React.useState(null);
     const [viewing, setViewing] = React.useState(null);
@@ -511,7 +553,7 @@ export function apply(ctx) {
     const jump = (item) => open(item.messageId, item.threadRootId);
     const openItem = (item) => {
       if (isMedia(item)) {
-        if (panelContext?.openMedia && panelContext.openMedia(item.messageId, item.attachment)) return;
+        if (!item.svg && panelContext?.openMedia && panelContext.openMedia(item.messageId, item.attachment)) return;
         setViewing(item);
         return;
       }
@@ -536,7 +578,7 @@ export function apply(ctx) {
         rest.length > 0 && h("div", { style: { display: "grid", minWidth: 0, gridTemplateColumns: "minmax(0, 1fr)", gap: 2 } },
           rest.map((item) => h(ArtifactRow, { key: item.key, item, onOpen: () => openItem(item) }))),
       ),
-      viewing && h(conv.ui.ImageViewer, { src: viewing.attachment.url, name: viewing.name, onClose: () => setViewing(null) }),
+      viewing && h(MediaViewer, { item: viewing, session, channelId, onClose: () => setViewing(null) }),
     );
   }
 
