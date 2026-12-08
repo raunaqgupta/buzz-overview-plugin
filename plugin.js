@@ -15,6 +15,7 @@ const PAGE_ROWS = 200;
 const CODE_MIN_LINES = 12;
 const TEXT_FILE = /\.(md|markdown|mdx|txt|csv|json|ya?ml|log)$/i;
 const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
+const PDF_FILE = /\.pdf$/i;
 const FENCE = () => /(^|\n)(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)\n\2[ \t]*(?=\n|$)/g;
 
 const timeOf = (row) => row.createdAtMs ?? row.createdAt * 1000;
@@ -131,6 +132,8 @@ function artifactsOf(row) {
     } else if (TEXT_FILE.test(name) || (a.mime && a.mime.startsWith("text/"))) {
       out.push({ ...base, key, kind: "doc", type: "textfile", name, attachment: a,
         markdown: MARKDOWN_FILE.test(name) || a.mime === "text/markdown" });
+    } else if (PDF_FILE.test(name) || a.mime === "application/pdf") {
+      out.push({ ...base, key, kind: "doc", type: "file", name, attachment: a });
     } else {
       out.push({ ...base, key, kind: "file", type: "file", name, attachment: a });
     }

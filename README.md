@@ -17,7 +17,7 @@ Both tabs sort attachments and blocks into the same types:
 | --- | --- |
 | Image | image attachments |
 | Video | video attachments |
-| Document | markdown/text file attachments, ```md blocks |
+| Document | PDF and markdown/text file attachments, ```md blocks |
 | Diagram | `mermaid` and `buzz-chart` blocks |
 | Code | code blocks of 12+ lines |
 | File | any other attachment |
