@@ -471,7 +471,7 @@ export function apply(ctx) {
         icon: h(Icon, { paths: kindOf(item.kind).paths, size: 24 }), action: src ? openLink(src, item.name) : undefined });
     }
     const fileSrc = item.attachment && item.type === "textfile" && session.media(item.attachment.url, undefined, channelId);
-    return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
+    return h("div", { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } },
       h("div", { style: { display: "flex", alignItems: "center", gap: "var(--space-2, 8px)", padding: `6px ${inset}`,
         borderBottom: "1px solid var(--border-standard)" } },
         h(ui.IconButton, { icon: h(Icon, { paths: BACK_ICON, size: 16 }), "aria-label": "Back to all artifacts",
@@ -510,7 +510,7 @@ export function apply(ctx) {
       return h(Detail, { item: selected, session, channelId, onBack: () => setSelected(null), onJump: () => jump(selected) });
     }
 
-    return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
+    return h("div", { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } },
       // One column no wider than the panel, so wide images can't push the grid
       // past it: never scroll sideways.
       h("div", { style: { ...scroller, gap: 12, padding: inset } },
@@ -528,6 +528,18 @@ export function apply(ctx) {
   }
 
   // ---- Overview: the tabs and the shared history ---------------------------
+
+  // How much of the chat the overview covers, at the top of each tab's content.
+  // Only while it applies, so the tabs sit right under the search row.
+  function HistoryStatus({ history }) {
+    if (history === "reading")
+      return h("div", { style: { padding: `6px ${inset} 0` } },
+        h(ui.LoadingRegion, { pending: true, label: "Reading the whole chat…" }));
+    if (history === "partial")
+      return h("p", { role: "status", style: { ...muted, padding: `6px ${inset} 0` } },
+        "Showing the most recent part of this chat. It's too long for Buzz to hold in full, so older messages are left out.");
+    return null;
+  }
 
   const TABS = [
     { id: "prompts", label: "Prompts" },
@@ -590,23 +602,21 @@ export function apply(ctx) {
     const pane = (id, child) => h("div", {
       hidden: tab !== id,
       style: { flex: 1, minHeight: 0, display: tab === id ? "flex" : "none", flexDirection: "column" },
-    }, child);
+    }, h(HistoryStatus, { history }), child);
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: { display: "grid", gap: 6, padding: `8px ${inset} 2px` } },
-        h("div", { style: { display: "flex", alignItems: "center", gap: 6 } },
-          h("div", { style: { flex: 1, minWidth: 0 }, onKeyDown: onSearchKey },
-            h(ui.SearchField, { value: query, onValueChange: setQuery, variant: "compact",
-              label: "Search prompts and artifacts", placeholder: "Search prompts and artifacts…" })),
-          h(KindMenu, { filter, counts: kindCounts })),
-        h(ui.LoadingRegion, { pending: history === "reading", label: "Reading the whole chat…" }),
-        history === "partial" && h("p", { role: "status", style: muted },
-          "Showing the most recent part of this chat. It's too long for Buzz to hold in full, so older messages are left out.")),
-      h(ui.Tabs, {
-        label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
-        items: TABS.map((t) => ({ value: t.id, label: t.label,
-          trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
-      }),
+      h("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: `8px ${inset} 2px` } },
+        h("div", { style: { flex: 1, minWidth: 0 }, onKeyDown: onSearchKey },
+          h(ui.SearchField, { value: query, onValueChange: setQuery, variant: "compact",
+            label: "Search prompts and artifacts", placeholder: "Search prompts and artifacts…" })),
+        h(KindMenu, { filter, counts: kindCounts })),
+      // The same inset as the search row and the lists, so the tabs line up with them.
+      h("div", { style: { padding: `0 ${inset}` } },
+        h(ui.Tabs, {
+          label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
+          items: TABS.map((t) => ({ value: t.id, label: t.label,
+            trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
+        })),
       pane("prompts", h(PromptsTab, { items: prompts, shown: shownPrompts, filtering, clear, history, open })),
       pane("artifacts", h(ArtifactsTab, { items: artifacts, shown: shownArtifacts, clear, history, session, channelId, panelContext, open })),
     );
