@@ -610,11 +610,13 @@ export function apply(ctx) {
           h(ui.SearchField, { value: query, onValueChange: setQuery, variant: "compact",
             label: "Search prompts and artifacts", placeholder: "Search prompts and artifacts…" })),
         h(KindMenu, { filter, counts: kindCounts })),
-      h(ui.Tabs, {
-        label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
-        items: TABS.map((t) => ({ value: t.id, label: t.label,
-          trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
-      }),
+      // The same inset as the search row and the lists, so the tabs line up with them.
+      h("div", { style: { padding: `0 ${inset}` } },
+        h(ui.Tabs, {
+          label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
+          items: TABS.map((t) => ({ value: t.id, label: t.label,
+            trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
+        })),
       pane("prompts", h(PromptsTab, { items: prompts, shown: shownPrompts, filtering, clear, history, open })),
       pane("artifacts", h(ArtifactsTab, { items: artifacts, shown: shownArtifacts, clear, history, session, channelId, panelContext, open })),
     );
