@@ -35,3 +35,14 @@ Needs Buzz 1.0.14 or later.
 
 In Buzz: **Settings → Plugins → Manage plugins → Add**, then add from Git with
 `raunaqgupta/buzz-overview-plugin`. Or ask your Buzz agent to install it from this repository.
+
+## Tabs from other plugins
+
+Another plugin can add a tab to the Overview panel through a shared registry on `window.__raunaqOverviewTabs` (version 1). Create it if it isn't there yet, using the same shape as `tabRegistry()` in `plugin.js`, so install order doesn't matter:
+
+```js
+const off = registry.register({ id: "my-plugin.github", title: "GitHub", order: 100, component: MyTab });
+// MyTab gets { channelId, viewer, scope, origin, active }
+```
+
+Call `off()` when your plugin stops (inside `ctx.effect`). The search row applies to Prompts and Artifacts only and is hidden on other tabs.

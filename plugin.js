@@ -546,12 +546,59 @@ export function apply(ctx) {
     { id: "artifacts", label: "Artifacts" },
   ];
 
+  // ---- Tabs from other plugins ---------------------------------------------
+  // A shared registry on window, so another plugin (e.g. Deploy preview) can
+  // add a tab here. Whichever plugin starts first creates it. A tab is
+  // { id, title, component, order? }; the component gets { channelId,
+  // viewer, scope, origin, active }. register() returns an unregister function.
+  const REGISTRY_KEY = "__raunaqOverviewTabs";
+  function tabRegistry() {
+    let r = window[REGISTRY_KEY];
+    if (!r || r.version !== 1) {
+      const tabs = new Map();
+      const listeners = new Set();
+      let list = [];
+      const emit = () => {
+        list = [...tabs.values()].sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.key.localeCompare(b.key));
+        listeners.forEach((l) => { try { l(); } catch (e) { console.warn(e); } });
+      };
+      r = {
+        version: 1,
+        register(tab) {
+          if (!tab || typeof tab.id !== "string" || typeof tab.title !== "string" || typeof tab.component !== "function")
+            throw new Error("An Overview tab needs an id, title and component");
+          const key = tab.id;
+          const entry = Object.freeze({ ...tab, key });
+          tabs.set(key, entry);
+          emit();
+          return () => { if (tabs.get(key) === entry) { tabs.delete(key); emit(); } };
+        },
+        list: () => list,
+        subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      };
+      window[REGISTRY_KEY] = r;
+    }
+    return r;
+  }
+  // Create it now, so a plugin that starts later finds it.
+  tabRegistry();
+
+  function useExtensionTabs() {
+    const r = tabRegistry();
+    const [, force] = React.useReducer((n) => n + 1, 0);
+    React.useEffect(() => r.subscribe(force), [r]);
+    return r.list();
+  }
+
   function Overview({ state, channelId, panelContext }) {
     const session = state.session;
     const viewer = state.viewer || "";
     const win = useWindow(session, channelId);
     const history = useWholeHistory(session, channelId, win);
     const [tab, setTab] = React.useState("prompts");
+    const extraTabs = useExtensionTabs();
+    const shownTab = tab === "prompts" || tab === "artifacts" || extraTabs.some((t) => t.key === tab) ? tab : "prompts";
+    const builtIn = shownTab === "prompts" || shownTab === "artifacts";
 
     const rows = React.useMemo(
       () => win.rows.filter((row) => !row.channelId || row.channelId === channelId),
@@ -599,27 +646,49 @@ export function apply(ctx) {
     const countOf = (shown, all) => (filtering ? `${shown.length}/${all.length}` : String(all.length));
 
     // Both tabs stay mounted, so each keeps its scroll and open item.
-    const pane = (id, child) => h("div", {
-      hidden: tab !== id,
-      style: { flex: 1, minHeight: 0, display: tab === id ? "flex" : "none", flexDirection: "column" },
-    }, h(HistoryStatus, { history }), child);
+    const pane = (id, child, status = true) => h("div", {
+      key: id,
+      hidden: shownTab !== id,
+      style: { flex: 1, minHeight: 0, display: shownTab === id ? "flex" : "none", flexDirection: "column" },
+    }, status ? h(HistoryStatus, { history }) : null, child);
 
     return h("div", { style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
-      h("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: `8px ${inset} 2px` } },
+      // Search and the type filter apply to Prompts and Artifacts only.
+      h("div", { hidden: !builtIn, style: { display: builtIn ? "flex" : "none", alignItems: "center", gap: 6, padding: `8px ${inset} 2px` } },
         h("div", { style: { flex: 1, minWidth: 0 }, onKeyDown: onSearchKey },
           h(ui.SearchField, { value: query, onValueChange: setQuery, variant: "compact",
             label: "Search prompts and artifacts", placeholder: "Search prompts and artifacts…" })),
         h(KindMenu, { filter, counts: kindCounts })),
       // The same inset as the search row and the lists, so the tabs line up with them.
-      h("div", { style: { padding: `0 ${inset}` } },
+      h("div", { style: { padding: `${builtIn ? 0 : 8}px ${inset} 0` } },
         h(ui.Tabs, {
-          label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
-          items: TABS.map((t) => ({ value: t.id, label: t.label,
-            trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
+          label: "Overview", variant: "panel", value: shownTab, onValueChange: setTab,
+          items: [
+            ...TABS.map((t) => ({ value: t.id, label: t.label,
+              trailing: h(ui.Badge, null, t.id === "prompts" ? countOf(shownPrompts, prompts) : countOf(shownArtifacts, artifacts)) })),
+            ...extraTabs.map((t) => ({ value: t.key, label: t.title })),
+          ],
         })),
       pane("prompts", h(PromptsTab, { items: prompts, shown: shownPrompts, filtering, clear, history, open })),
       pane("artifacts", h(ArtifactsTab, { items: artifacts, shown: shownArtifacts, clear, history, session, channelId, panelContext, open })),
+      ...extraTabs.map((t) => pane(t.key, h(ExtensionTab, { tab: t, channelId, viewer, scope: state.scope, origin: state.origin || "", active: shownTab === t.key }), false)),
     );
+  }
+
+  // Another plugin's tab, kept from breaking the rest of the panel.
+  class ExtensionBoundary extends React.Component {
+    constructor(props) { super(props); this.state = { failed: false }; }
+    static getDerivedStateFromError() { return { failed: true }; }
+    componentDidCatch(error) { console.warn("[overview] tab failed", error); }
+    render() {
+      return this.state.failed
+        ? h("div", { style: { padding: inset } }, h(Empty, { title: "This tab couldn't load", description: "The plugin that adds it hit an error." }))
+        : this.props.children;
+    }
+  }
+  function ExtensionTab({ tab, ...props }) {
+    return h("div", { style: { flex: 1, minHeight: 0, overflow: "auto" } },
+      h(ExtensionBoundary, { key: tab.key }, h(tab.component, props)));
   }
 
   function Panel({ channelContext, context }) {
