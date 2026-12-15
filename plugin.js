@@ -285,7 +285,9 @@ export function apply(ctx) {
   }
 
   const muted = { color: "var(--text-secondary)", fontSize: 12, margin: 0 };
-  const inset = "var(--space-panel-inset, 12px)";
+  // Content lines up with the panel's title (see useTitleInset), falling back to
+  // Buzz's panel inset when the title can't be found.
+  const inset = "var(--overview-inset, var(--space-panel-inset, 12px))";
   const scroller = { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden",
     display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignContent: "start" };
 
@@ -610,7 +612,8 @@ export function apply(ctx) {
           h(ui.SearchField, { value: query, onValueChange: setQuery, variant: "compact",
             label: "Search prompts and artifacts", placeholder: "Search prompts and artifacts…" })),
         h(KindMenu, { filter, counts: kindCounts })),
-      // The same inset as the search row and the lists, so the tabs line up with them.
+      // The same inset as the search row and the lists, so the tabs line up with them
+      // and with the panel's title.
       h("div", { style: { padding: `0 ${inset}` } },
         h(ui.Tabs, {
           label: "Overview", variant: "panel", value: tab, onValueChange: setTab,
@@ -622,7 +625,44 @@ export function apply(ctx) {
     );
   }
 
-  function Panel({ channelContext, context }) {
+  // Buzz draws the panel's title ("Overview", or the first tab of the tab strip)
+  // in its header with a smaller inset than --space-panel-inset, so content
+  // padded by that inset starts a few pixels right of the title. Measure where
+  // the title's content starts and use that as the content's inset instead.
+  function useTitleInset() {
+    const ref = React.useRef(null);
+    React.useLayoutEffect(() => {
+      const root = ref.current;
+      const workspace = root && root.closest("[data-panel-workspace], [data-main-workspace]");
+      const header = workspace && workspace.querySelector(":scope > header");
+      if (!header || typeof ResizeObserver !== "function") return;
+      const measure = () => {
+        const title = header.querySelector('[role="tab"]') || header.querySelector(".panel-header-title");
+        if (!title) return root.style.removeProperty("--overview-inset");
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const lefts = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.left);
+        const left = lefts.length ? Math.min(...lefts) - root.getBoundingClientRect().left : NaN;
+        // Ignore a title scrolled out of view or a header laid out unlike a panel's.
+        if (left >= 0 && left <= 48) root.style.setProperty("--overview-inset", `${Math.round(left)}px`);
+        else root.style.removeProperty("--overview-inset");
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(root);
+      observer.observe(header);
+      return () => observer.disconnect();
+    }, []);
+    return ref;
+  }
+
+  function Panel(props) {
+    const ref = useTitleInset();
+    return h("div", { ref, style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } },
+      h(PanelBody, props));
+  }
+
+  function PanelBody({ channelContext, context }) {
     const state = useRelay();
     const channelId = channelContext?.channelId || context?.channelId;
     const ready = !!channelId && state.status === "ready" && state.session &&
